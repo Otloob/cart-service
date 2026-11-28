@@ -1,0 +1,24 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/internal/v1/restaurants/rst_1/menu-snapshot"
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "restaurantId": "rst_1",
+      "open": true,
+      "location": { "lat": 30.0444, "lng": 31.2357 },
+      "deliveryFee": null,
+      "items": [
+        {
+          "itemId": "itm_burger", "name": "Classic Beef Burger", "price": 18500, "available": true,
+          "options": [ { "optionId": "op_double", "name": "Double", "priceDelta": 6000 } ]
+        },
+        { "itemId": "itm_fries", "name": "Fries", "price": 4000, "available": true, "options": [] },
+        { "itemId": "itm_shake", "name": "Milkshake", "price": 6500, "available": false, "options": [] }
+      ]
+    }
+  }
+}

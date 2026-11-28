@@ -23,6 +23,32 @@ spring:
   flyway:
     enabled: true
 
+  mvc:
+    problemdetails:
+      enabled: true          # Spring's own errors (404, 405, bad JSON) also as RFC 7807
+
+  cloud:
+    openfeign:
+      client:
+        config:
+          restaurant-service:  # v1: timeout 800 ms
+            connectTimeout: 500
+            readTimeout: 800
+          promotion-service:   # v1: timeout 500 ms
+            connectTimeout: 300
+            readTimeout: 500
+
+cart:
+  ttl: 7d                    # Redis TTL, refreshed on every change
+
+# Until step 9 (Eureka) the other services are reached by URL.
+# Locally both point to the WireMock stub from docker-compose.
+clients:
+  restaurant-service:
+    url: ${RESTAURANT_SERVICE_URL:http://localhost:8999}
+  promotion-service:
+    url: ${PROMOTION_SERVICE_URL:http://localhost:8999}
+
 management:
   endpoints:
     web:

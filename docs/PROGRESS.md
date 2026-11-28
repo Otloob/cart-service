@@ -40,7 +40,50 @@ and failure cases (distance outside all tiers, empty cart, quantity 0, negative 
 - **Value object**: `Money` holds the money rules in one place.
 - **Banker's rounding (HALF_EVEN)**: exact halves go to the even number, so rounding errors cancel out.
 
+## Steps 3 + 4 + 5 — Cart API, restaurant-service, promotion-service ✅ (2026-11-28)
+
+### What we built
+| Layer | Files | Job |
+|---|---|---|
+| domain | `Cart`, `CartLine`, `GeoPoint`, `CartException` | Cart rules: one restaurant, qty 1..50, merge same choice; error codes |
+| application | `CartService`, `CartView`, `port/out/*` | Use cases: load → change → save (version check) → price with live data |
+| adapter/in/web | `CartController`, `CartDtos`, `ProblemHandler` | `/api/v1/carts/current/**`, validation, RFC 7807 errors |
+| adapter/out/redis | `RedisCartRepository` | `cart:{userId}` HASH {data, version}, TTL 7d, Lua compare-and-set |
+| adapter/out/persistence | `*Entity`, `*Repository`, `JpaPricingRulesProvider` | Read tax/fee/tier rules (V2 seeds Egypt values) |
+| adapter/out/client | `RestaurantClient`, `PromotionClient` + adapters | OpenFeign + circuit breaker (Resilience4j) |
+| local | `docker-compose` `cart-stubs` (WireMock, port 8999), `wiremock/mappings` | Fake restaurant + promotion services |
+
+API: `GET /api/v1/carts/current`, `POST .../items`, `PATCH|DELETE .../items/{lineId}`, `DELETE` (clear),
+`PUT|DELETE .../promo`, `PUT .../delivery` — user from `X-User-Id` header **temporarily** (step 8 → JWT).
+
+### Verified by
+- `.\mvnw.cmd test` → **39 tests green** (needs `docker compose up -d`). `CartApiIntegrationTest` (13) runs the real app
+  against Redis + Postgres + WireMock: full flow = 469.57 EGP, update/remove/clear, PRICE_CHANGED warning, and failures:
+  409 restaurant conflict, 400 validation, 401 no user, 422 item unavailable, 404 unknown restaurant,
+  503 restaurant down **and** too slow, 422 invalid promo, promotion down → cart still priced without promo,
+  stale version rejected by Redis.
+- Manual run with curl against the docker stub: same 469.57 total, Redis TTL 604799 s, version 3.
+
+### Key concepts learned
+- **Hexagonal / ports & adapters**: `CartService` only knows interfaces (ports); Redis, JPA, Feign are swappable adapters.
+- **Optimistic concurrency**: save only if the version did not change; Lua makes check + write atomic; retry 3×.
+- **OpenFeign**: an interface becomes an HTTP client. **Circuit breaker**: stop calling a failing service, fail fast.
+- **Graceful degradation**: promotion down → cart still works; restaurant down → 503 (never price with fake data).
+- **Stubs (WireMock)**: build and test against services that do not exist yet.
+- **RFC 7807 Problem Details**: one JSON error shape with a stable `code`.
+
 ## Decisions made (owner: me)
+- Public path from v2.1: **`/api/v1/carts/current/**`** (gateway route `/api/v1/carts/**`).
+- HTTP client: **OpenFeign** (v2.1) + Spring Cloud CircuitBreaker/Resilience4j; Spring Cloud **2026.0.0** (built for Boot 4.2).
+  Clients use a configured `url` until Eureka (step 9). No retries yet (timeouts + circuit breaker only).
+- Internal paths use the v2.1 style `/internal/v1/...` for restaurant and promotion (proposed, see open questions).
+- Promotion-service returns the discount amount; cart-service applies it as a fixed discount (FREE_DELIVERY → delivery 0).
+  The promo is re-validated on every cart read (live pricing).
+- Restaurant down on cart read → 503 `PRICING_UNAVAILABLE` (no stale-price fallback in MVP).
+- No delivery location yet → delivery fee 0 + warning `DELIVERY_LOCATION_MISSING`; too far → warning `DELIVERY_NOT_AVAILABLE`.
+  Distance = straight line (haversine) from the restaurant location in the menu snapshot.
+- Unavailable items stay in the cart, are not priced, and get an `ITEM_UNAVAILABLE` warning.
+- No Caffeine cache for pricing rules yet (3 tiny queries per read).
 - Pricing engine = one class with one private method per step (not the v1 `PricingStep` chain of classes) — same order, less code.
 - `FREE_DELIVERY` promo → delivery fee 0 and promo discount 0 (avoids discounting the delivery twice).
 - Service fee and small-order fee are both taxed under category `SERVICE`.
@@ -53,14 +96,18 @@ and failure cases (distance outside all tiers, empty cart, quantity 0, negative 
 - `quote` table postponed to step 6 (v1 and v2.1 disagree on the quote contract).
 
 ## Open questions
-- Real values for `SMALL_ORDER` fee (threshold, cap) — not given in the docs.
+- **Agree with teammates** (our stubs are proposals):
+  - restaurant-service: `POST /internal/v1/restaurants/{id}/menu-snapshot` body `{itemIds, optionIds}` →
+    `{restaurantId, open, location{lat,lng}, deliveryFee|null, items[{itemId, name, price, available, options[{optionId, name, priceDelta}]}]}`.
+  - promotion-service: `POST /internal/v1/promotions/validate` body `{code, userId, restaurantId, subtotal, deliveryFee}` →
+    `{valid, discount, type, reasonCode}`. (v1 also lists `cuisines[]`, `isFirstOrder` — not sent yet.)
+  - Public restaurant/item IDs are strings (`rst_1`); confirm the format with restaurant-service.
+- Real values for `SMALL_ORDER` fee (threshold, cap) and delivery tiers — seeded with our own numbers in V2.
 - v1 vs v2.1 conflicts (decide when we reach the step):
-  - Public path `/api/v1/cart/**` (v1) vs `/api/v1/carts/**` (v2.1).
   - Checkout quote: HMAC-signed POST (v1) vs persisted versioned GET + idempotent POST (v2.1).
   - Consume API needs cart version + orderId (v2.1).
-  - HTTP client: RestClient + Resilience4j (v1) vs OpenFeign (v2.1).
   - Kafka: `@KafkaListener` (v1) vs Spring Cloud Stream (v2.1).
   - Tax base: v1 JSON example taxes food only vs worked example taxes food + delivery + service.
 
 ## Next step
-Step 3 — Cart model in Redis + public cart APIs (add/update/remove/clear) + validation + RFC 7807 errors.
+Step 6 — Checkout quote + consume internal APIs (agree the contract with the order-service owner first).
