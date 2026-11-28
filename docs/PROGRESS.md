@@ -23,7 +23,30 @@
 - Terminal must use JDK 21: `$env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-21.0.2-1"` (or set it in IntelliJ → Tools → Terminal → Environment variables).
 - Docker Desktop needs the Windows feature **Virtual Machine Platform** enabled (then restart).
 
+## Step 2 — Pricing engine ✅ (2026-11-28)
+
+### What we built (`com.otloob.cart.domain`, pure Java, no Spring)
+- `Money` — long piasters, never negative, `percent(bp)` with HALF_EVEN.
+- `pricing/` — `PricingInput` (lines, promo, delivery, tiers, tax/fee rules, tip) → `PricingEngine.price()` → `PriceBreakdown`.
+- Rule records mirror the V1 tables: `TaxRule`, `FeeRule`, `DeliveryFeeTier`.
+
+### Verified by
+`.\mvnw.cmd test "-Dtest=com.otloob.cart.domain.**"` → 18 tests green (5 Money + 13 engine), including:
+worked example = **469.57 EGP**, no-promo checkout, caps, small-order fee, restaurant delivery override,
+and failure cases (distance outside all tiers, empty cart, quantity 0, negative money).
+
+### Key concepts learned
+- **Pure function / domain core**: pricing has no I/O, so it is tested in milliseconds without Docker.
+- **Value object**: `Money` holds the money rules in one place.
+- **Banker's rounding (HALF_EVEN)**: exact halves go to the even number, so rounding errors cancel out.
+
 ## Decisions made (owner: me)
+- Pricing engine = one class with one private method per step (not the v1 `PricingStep` chain of classes) — same order, less code.
+- `FREE_DELIVERY` promo → delivery fee 0 and promo discount 0 (avoids discounting the delivery twice).
+- Service fee and small-order fee are both taxed under category `SERVICE`.
+- Service / small-order fees are computed on the subtotal **before** the promo discount (matches the worked example: 1% of 490).
+- No delivery tier for the distance (and no restaurant fee) → `DeliveryNotAvailableException`.
+- Discount allocation across lines (v1, for partial refunds) postponed.
 - Keep **Spring Boot 4.2.0** (design docs assume Boot 3.5 / Cloud 2025.0) — watch for API/config differences when copying examples.
 - Keep package **`com.otloob.cart`** (matches the GitHub org `otloob`).
 - **Lean pricing schema** for MVP: left out `country_code`, `city_id`, `inclusive`, `valid_from/valid_to`, `fee_rule.amount`. Add later in a new migration when needed.
@@ -40,4 +63,4 @@
   - Tax base: v1 JSON example taxes food only vs worked example taxes food + delivery + service.
 
 ## Next step
-Step 2 — Pricing engine in `domain` (pure Java) + unit tests reproducing the worked example (469.57 EGP).
+Step 3 — Cart model in Redis + public cart APIs (add/update/remove/clear) + validation + RFC 7807 errors.
