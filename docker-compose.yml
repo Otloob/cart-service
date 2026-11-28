@@ -1,0 +1,39 @@
+# Local dependencies for cart-service (for development on your machine only).
+# Start:  docker compose up -d
+# Stop:   docker compose down        (keeps data)
+# Reset:  docker compose down -v     (deletes data volumes)
+
+services:
+  cart-postgres:
+    image: postgres:16-alpine
+    container_name: cart-postgres
+    environment:
+      POSTGRES_DB: cart_db
+      POSTGRES_USER: cart
+      POSTGRES_PASSWORD: cart
+    ports:
+      - "5435:5432"          # host 5435 -> container 5432
+    volumes:
+      - cart-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cart -d cart_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  cart-redis:
+    image: redis:7-alpine
+    container_name: cart-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - cart-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  cart-postgres-data:
+  cart-redis-data:
