@@ -1,0 +1,26 @@
+{
+  "mappings": [
+    {
+      "priority": 1,
+      "request": {
+        "method": "POST",
+        "urlPath": "/internal/v1/promotions/validate",
+        "bodyPatterns": [ { "matchesJsonPath": "$[?(@.code == 'OTLOOB20')]" } ]
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "valid": true, "discount": 9800, "type": "PERCENT", "reasonCode": null }
+      }
+    },
+    {
+      "priority": 5,
+      "request": { "method": "POST", "urlPath": "/internal/v1/promotions/validate" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "jsonBody": { "valid": false, "discount": 0, "type": null, "reasonCode": "PROMO_NOT_FOUND" }
+      }
+    }
+  ]
+}

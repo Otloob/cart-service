@@ -34,6 +34,16 @@ services:
       timeout: 3s
       retries: 10
 
+  # Fake restaurant-service + promotion-service until the real ones exist.
+  # Responses are the JSON files in ./wiremock/mappings
+  cart-stubs:
+    image: wiremock/wiremock:3.13.2
+    container_name: cart-stubs
+    ports:
+      - "8999:8080"
+    volumes:
+      - ./wiremock:/home/wiremock
+
 volumes:
   cart-postgres-data:
   cart-redis-data:

@@ -12,4 +12,10 @@ public record PriceBreakdown(
         Money tax,
         Money tip,
         Money total) {
+
+    /** Bill of a cart with nothing to price (empty, or every item unavailable). */
+    public static PriceBreakdown zero() {
+        Money z = Money.ZERO;
+        return new PriceBreakdown(z, z, z, z, z, z, z, z);
+    }
 }
