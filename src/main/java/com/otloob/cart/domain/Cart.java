@@ -3,6 +3,7 @@ package com.otloob.cart.domain;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -72,6 +73,19 @@ public record Cart(String userId, String restaurantId, List<CartLine> lines, Str
 
     public Cart withoutPromo() {
         return copy(restaurantId, lines, null);
+    }
+
+    /**
+     * The customer accepted the current prices: each line in livePrices (lineId -> price) gets it
+     * as its new snapshot, so PRICE_CHANGED goes away. Lines not in the map are kept as they are.
+     */
+    public Cart withSnapshotPrices(Map<String, Money> livePrices) {
+        List<CartLine> newLines = new ArrayList<>(lines.size());
+        for (CartLine line : lines) {
+            Money live = livePrices.get(line.lineId());
+            newLines.add(live == null ? line : line.withSnapshotPrice(live));
+        }
+        return copy(restaurantId, newLines, promoCode);
     }
 
     public Cart withDelivery(GeoPoint location, Money newTip) {

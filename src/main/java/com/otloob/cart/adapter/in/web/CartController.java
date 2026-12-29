@@ -69,6 +69,12 @@ class CartController {
         carts.clear(user(userId));
     }
 
+    /** The customer agrees to the new prices after a PRICE_CHANGED warning. */
+    @PostMapping("/accept-prices")
+    CartResponse acceptPrices(@RequestHeader(USER_HEADER) String userId) {
+        return CartResponse.from(carts.acceptPrices(user(userId)));
+    }
+
     @PutMapping("/promo")
     CartResponse applyPromo(@RequestHeader(USER_HEADER) String userId, @Valid @RequestBody ApplyPromoRequest body) {
         return CartResponse.from(carts.applyPromo(user(userId), body.code()));

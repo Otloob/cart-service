@@ -22,11 +22,16 @@ import com.otloob.cart.domain.pricing.PricedLine;
 import com.otloob.cart.domain.pricing.PricingEngine;
 import com.otloob.cart.domain.pricing.PricingInput;
 import com.otloob.cart.domain.pricing.Promo;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 /**
@@ -36,6 +41,7 @@ import java.util.function.UnaryOperator;
 @Service
 public class CartService {
 
+    private static final Logger log = LoggerFactory.getLogger(CartService.class);
     private static final int MAX_SAVE_ATTEMPTS = 3;
 
     private final CartRepository carts;
@@ -54,6 +60,49 @@ public class CartService {
 
     public CartView getCart(String userId) {
         return price(load(userId));
+    }
+
+    /**
+     * Warnings that stop a cart from becoming an order. PRICE_CHANGED blocks too: the customer must
+     * see the new price before paying. Promo warnings only inform: checkout works without a promo.
+     */
+    private static final Set<String> BLOCKS_CHECKOUT = Set.of(
+            "RESTAURANT_CLOSED", "ITEM_UNAVAILABLE", "DELIVERY_LOCATION_MISSING", "DELIVERY_NOT_AVAILABLE",
+            "PRICE_CHANGED");
+
+    /** The priced cart that order-service turns into an order. Refuses carts that cannot be ordered. */
+    public CartView checkoutQuote(String userId) {
+        CartView view = getCart(userId);
+        if (view.lines().isEmpty()) throw CartException.cartEmpty();
+
+        for (Warning warning : view.warnings()) {
+            if (BLOCKS_CHECKOUT.contains(warning.code())) {
+                throw CartException.notReadyForCheckout(warning.code());
+            }
+        }
+        return view;
+    }
+
+    /**
+     * order-service calls this after the payment succeeded: the ordered cart is used up.
+     * Deletes the cart only if it is still the version that was ordered. Calling it twice is safe.
+     */
+    public void consume(String userId, long expectedVersion, String orderId) {
+        if (!carts.deleteIfVersion(userId, expectedVersion)) {
+            log.info("Cart of user {} changed after order {} (expected version {}), kept it",
+                    userId, orderId, expectedVersion);
+            throw CartException.changedSinceQuote();
+        }
+        log.info("Cart of user {} consumed by order {}", userId, orderId);
+    }
+
+    /** The customer saw PRICE_CHANGED and agreed: the live prices become the new snapshot prices. */
+    public CartView acceptPrices(String userId) {
+        Map<String, Money> livePrices = new HashMap<>();
+        for (LineView line : getCart(userId).lines()) {
+            if (line.available()) livePrices.put(line.line().lineId(), line.unitPrice());
+        }
+        return price(update(userId, cart -> cart.withSnapshotPrices(livePrices)));
     }
 
     public CartView addItem(String userId, String restaurantId, String itemId, int quantity,

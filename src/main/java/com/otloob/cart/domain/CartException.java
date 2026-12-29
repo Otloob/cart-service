@@ -53,6 +53,18 @@ public class CartException extends RuntimeException {
         return new CartException(Kind.RULE_BROKEN, "CART_EMPTY", "Cart is empty");
     }
 
+    /** The cart cannot become an order yet. reason = the blocking warning code, e.g. DELIVERY_LOCATION_MISSING. */
+    public static CartException notReadyForCheckout(String reason) {
+        return new CartException(Kind.RULE_BROKEN, "CART_NOT_READY_FOR_CHECKOUT",
+                "Cart cannot be checked out yet", reason);
+    }
+
+    /** consume: the customer changed the cart after the order was made, so we keep it. */
+    public static CartException changedSinceQuote() {
+        return new CartException(Kind.CONFLICT, "CART_CHANGED_SINCE_QUOTE",
+                "Cart was changed after the order was made, so it was kept");
+    }
+
     public static CartException concurrentUpdate() {
         return new CartException(Kind.CONFLICT, "CART_CONCURRENT_UPDATE",
                 "Cart was changed at the same time from another device, please retry");

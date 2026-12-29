@@ -9,6 +9,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
@@ -40,6 +41,11 @@ final class CartDtos {
             @NotNull @DecimalMin("-90") @DecimalMax("90") Double lat,
             @NotNull @DecimalMin("-180") @DecimalMax("180") Double lng,
             @PositiveOrZero Long tip) { }
+
+    /** Internal: order-service tells which cart version it ordered, and for which order. */
+    record ConsumeRequest(
+            @NotNull @Positive Long expectedVersion,
+            @NotBlank String orderId) { }
 
     // ---------------- response ----------------
 
