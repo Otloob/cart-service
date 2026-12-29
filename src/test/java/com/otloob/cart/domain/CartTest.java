@@ -3,6 +3,7 @@ package com.otloob.cart.domain;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -66,6 +67,20 @@ class CartTest {
     void unknownLineIsNotFound() {
         assertThatThrownBy(() -> Cart.empty("u1").removeLine("l_missing"))
                 .extracting("code").isEqualTo("CART_LINE_NOT_FOUND");
+    }
+
+    @Test
+    void acceptingPricesUpdatesOnlyTheLinesGiven() {
+        Cart cart = Cart.empty("u1")
+                .addItem("rst_1", "itm_burger", 1, List.of(), null, Money.of(18500))
+                .addItem("rst_1", "itm_fries", 1, List.of(), null, Money.of(4000));
+        String burgerLine = cart.lines().get(0).lineId();
+
+        Cart accepted = cart.withSnapshotPrices(Map.of(burgerLine, Money.of(21000)));
+
+        assertThat(accepted.lines().get(0).snapshotPrice()).isEqualTo(Money.of(21000)); // new price
+        assertThat(accepted.lines().get(1).snapshotPrice()).isEqualTo(Money.of(4000));  // not in the map: kept
+        assertThat(cart.lines().get(0).snapshotPrice()).isEqualTo(Money.of(18500));     // old cart unchanged (immutable)
     }
 
     @Test

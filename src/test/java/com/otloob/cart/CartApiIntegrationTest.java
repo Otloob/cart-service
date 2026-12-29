@@ -68,10 +68,12 @@ class CartApiIntegrationTest {
     @Autowired CartRepository cartRepository;
 
     private String userId;
+    private String internalCart;   // /internal/v1/carts/{userId}: what order-service calls
 
     @BeforeEach
     void setUp() {
         userId = "user-" + UUID.randomUUID();
+        internalCart = "/internal/v1/carts/" + userId;
         STUBS.resetAll();
         stubMenu(18500);
         STUBS.stubFor(WireMock.post(urlPathEqualTo(PROMO)).atPriority(5)
@@ -246,10 +248,106 @@ class CartApiIntegrationTest {
         assertThat(cartRepository.find(userId)).get().extracting(Cart::version).isEqualTo(1L);
     }
 
+    // ------------------------------------------------------------------ internal API (order-service)
+
+    @Test
+    void checkoutQuoteReturnsTheCompleteCart() throws Exception {
+        call(post(CARTS + "/items").content(BURGER_2X_DOUBLE)).andExpect(status().isOk());
+        call(put(CARTS + "/delivery").content(NEAR_RESTAURANT)).andExpect(status().isOk());
+
+        internal(get(internalCart + "/checkout-quote"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.restaurantId").value("rst_1"))
+                .andExpect(jsonPath("$.version").value(2))               // add + delivery
+                .andExpect(jsonPath("$.lines[0].lineTotal").value(49000))
+                .andExpect(jsonPath("$.pricing.total").value(58129))
+                .andExpect(jsonPath("$.warnings").isEmpty());
+    }
+
+    @Test
+    void checkoutQuoteOfAnEmptyCartIs422() throws Exception {
+        internal(get(internalCart + "/checkout-quote"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("CART_EMPTY"));
+    }
+
+    @Test
+    void checkoutQuoteWithoutAnAddressIs422() throws Exception {
+        call(post(CARTS + "/items").content(BURGER_2X_DOUBLE)).andExpect(status().isOk());
+
+        internal(get(internalCart + "/checkout-quote"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("CART_NOT_READY_FOR_CHECKOUT"))
+                .andExpect(jsonPath("$.reason").value("DELIVERY_LOCATION_MISSING"));
+    }
+
+    @Test
+    void priceChangeBlocksCheckoutUntilTheCustomerAccepts() throws Exception {
+        call(post(CARTS + "/items").content(BURGER_2X_DOUBLE)).andExpect(status().isOk());
+        call(put(CARTS + "/delivery").content(NEAR_RESTAURANT)).andExpect(status().isOk());
+        stubMenu(19500);   // restaurant raised the burger from 185 to 195 EGP
+
+        internal(get(internalCart + "/checkout-quote"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.reason").value("PRICE_CHANGED"));
+
+        call(post(CARTS + "/accept-prices"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].unitPrice").value(25500))   // 195 + 60 (double)
+                .andExpect(jsonPath("$.warnings").isEmpty());
+
+        internal(get(internalCart + "/checkout-quote")).andExpect(status().isOk());
+    }
+
+    @Test
+    void consumeDeletesTheOrderedVersion() throws Exception {
+        call(post(CARTS + "/items").content(BURGER_2X_DOUBLE)).andExpect(status().isOk());   // version 1
+
+        internal(post(internalCart + "/consume").content(consumeBody(1))).andExpect(status().isNoContent());
+
+        call(get(CARTS)).andExpect(jsonPath("$.lines").isEmpty());
+    }
+
+    @Test
+    void consumeKeepsACartTheCustomerChangedAfterTheOrder() throws Exception {
+        String lineId = lineIdOf(call(post(CARTS + "/items").content(BURGER_2X_DOUBLE)));    // version 1 is ordered
+        call(patch(CARTS + "/items/" + lineId).content("{\"quantity\":3}"));                  // version 2, after the order
+
+        internal(post(internalCart + "/consume").content(consumeBody(1)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CART_CHANGED_SINCE_QUOTE"));
+
+        call(get(CARTS)).andExpect(jsonPath("$.lines[0].quantity").value(3));                 // still there
+    }
+
+    @Test
+    void consumeTwiceIsSafe() throws Exception {
+        call(post(CARTS + "/items").content(BURGER_2X_DOUBLE)).andExpect(status().isOk());
+
+        internal(post(internalCart + "/consume").content(consumeBody(1))).andExpect(status().isNoContent());
+        internal(post(internalCart + "/consume").content(consumeBody(1))).andExpect(status().isNoContent()); // duplicate
+    }
+
+    @Test
+    void consumeWithoutAVersionIs400() throws Exception {
+        internal(post(internalCart + "/consume").content("{\"orderId\":\"ord_1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private ResultActions call(MockHttpServletRequestBuilder request) throws Exception {
         return mvc.perform(request.header("X-User-Id", userId).contentType(MediaType.APPLICATION_JSON));
+    }
+
+    /** Like order-service: no customer header, the user is in the path. */
+    private ResultActions internal(MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.contentType(MediaType.APPLICATION_JSON));
+    }
+
+    private static String consumeBody(long expectedVersion) {
+        return "{\"expectedVersion\":" + expectedVersion + ",\"orderId\":\"ord_1\"}";
     }
 
     private static String lineIdOf(ResultActions result) throws Exception {

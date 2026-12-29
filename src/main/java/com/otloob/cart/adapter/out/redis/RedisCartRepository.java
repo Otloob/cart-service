@@ -29,6 +29,15 @@ class RedisCartRepository implements CartRepository {
             return 1
             """, Long.class);
 
+    /** 1 = deleted or already gone, 0 = the cart changed (different version), so it is kept. */
+    private static final RedisScript<Long> DELETE_IF_VERSION = new DefaultRedisScript<>("""
+            local current = redis.call('HGET', KEYS[1], 'version')
+            if not current then return 1 end
+            if current ~= ARGV[1] then return 0 end
+            redis.call('DEL', KEYS[1])
+            return 1
+            """, Long.class);
+
     private final StringRedisTemplate redis;
     private final JsonMapper json;
     private final Duration ttl;
@@ -59,6 +68,12 @@ class RedisCartRepository implements CartRepository {
     @Override
     public void delete(String userId) {
         redis.delete(key(userId));
+    }
+
+    @Override
+    public boolean deleteIfVersion(String userId, long expectedVersion) {
+        Long ok = redis.execute(DELETE_IF_VERSION, List.of(key(userId)), String.valueOf(expectedVersion));
+        return Long.valueOf(1).equals(ok);
     }
 
     private static String key(String userId) {
